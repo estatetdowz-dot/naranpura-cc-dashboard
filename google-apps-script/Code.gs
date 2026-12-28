@@ -131,7 +131,8 @@ function recordToResponseRow(rec) {
     rec.developerLicense || '',
     rec.pdfUrl || '',
     rec.remarks || '',
-    ...pCols
+    ...pCols,
+    rec.siteStage || ''
   ];
 }
 
@@ -141,12 +142,17 @@ function ensureProgressHeaders(sh) {
     'PR-2 Stage', 'PR-2 Date of Seen',
     'PR-3 Stage', 'PR-3 Date of Seen',
     'PR-4 Stage', 'PR-4 Date of Seen',
-    'PR-5 Stage', 'PR-5 Date of Seen'
+    'PR-5 Stage', 'PR-5 Date of Seen',
+    'Site Stage'
   ];
-  const existing = sh.getRange(1, 24, 1, 10).getValues()[0];
-  if (existing.every(v => !String(v || '').trim())) {
-    sh.getRange(1, 24, 1, 10).setValues([expected]);
+  const needCols = 23 + expected.length; // 34 columns (A-AH)
+  const maxCols = sh.getMaxColumns();
+  if (maxCols < needCols) {
+    sh.insertColumnsAfter(maxCols, needCols - maxCols);
   }
+  const existing = sh.getRange(1, 24, 1, expected.length).getValues()[0];
+  const toWrite = existing.map((v, i) => String(v || '').trim() ? v : expected[i]);
+  sh.getRange(1, 24, 1, expected.length).setValues([toWrite]);
 }
 
 function doPost(e) {
