@@ -224,7 +224,11 @@ function mapResponseValues(vals, sheetRow, existingByKey) {
     remarks: clean(vals[22]),
     reraNumber: '',
     reraLink: '',
-    reraFolder: ''
+    reraFolder: '',
+    progressChecks: [0, 1, 2, 3, 4].map(i => ({
+      stage: clean(vals[23 + i * 2]),
+      date: clean(vals[24 + i * 2])
+    }))
   };
   const key = (rec.caseNumber || rec.fileNumber).toUpperCase().replace(/[^A-Z0-9]/g, '');
   const prev = existingByKey.get(key);
@@ -232,6 +236,9 @@ function mapResponseValues(vals, sheetRow, existingByKey) {
     rec.reraFolder = prev.reraFolder || '';
     rec.reraNumber = prev.reraNumber || '';
     rec.reraLink = prev.reraLink || '';
+    if (!rec.progressChecks.some(c => c.stage || c.date) && Array.isArray(prev.progressChecks)) {
+      rec.progressChecks = prev.progressChecks;
+    }
   }
   return rec;
 }
