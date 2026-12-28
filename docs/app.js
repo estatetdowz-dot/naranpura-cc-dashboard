@@ -26,6 +26,124 @@ const STORAGE_KEYS = {
   responses: 'naranpura_dash_responses_v1'
 };
 
+const PROGRESS_STAGES = [
+  '1. Lower Basement',
+  '2. Plinth Level',
+  '3. Ground Floor',
+  '4. Middle Story',
+  '5. Last Story'
+];
+
+function normalizeProgressChecks(raw) {
+  const arr = Array.isArray(raw) ? raw : [];
+  const out = [];
+  for (let i = 0; i < 5; i++) {
+    const item = arr[i] || {};
+    out.push({
+      stage: String(item.stage || '').trim(),
+      date: String(item.date || '').trim()
+    });
+  }
+  return out;
+}
+
+function getProgressSummary(rec) {
+  const checks = normalizeProgressChecks(rec.progressChecks);
+  const filled = checks.filter(c => c.stage || c.date);
+  const last = filled.length ? filled[filled.length - 1] : null;
+  return { count: filled.length, checks, filled, last };
+}
+
+function renderProgressSectionHtml(rec, mode = 'quick') {
+  const { count, checks } = getProgressSummary(rec);
+  const pct = Math.round((count / 5) * 100);
+  return `
+    <div class="detail-section">
+      <div class="detail-section-head">
+        <span>Site Progress Report (5 Progressive Checks)</span>
+        <span class="pill ${count ? 'pill-rera' : 'pill-pending'}" id="progressCountBadge">${count} / 5 Checked</span>
+      </div>
+      <div class="progress-panel">
+        <div class="progress-bar-track" aria-hidden="true">
+          <div class="progress-bar-fill" id="progressBarFill" style="width:${pct}%"></div>
+        </div>
+        <div class="progress-rows">
+          ${checks.map((c, idx) => `
+            <div class="progress-row ${(c.stage || c.date) ? 'filled' : ''}" data-progress-row="${idx}">
+              <span class="progress-idx">#${idx + 1}</span>
+              <select class="select-input" data-progress-stage="${idx}" aria-label="Check ${idx + 1} Progress Report Type">
+                <option value="">— Select Progress Report Type —</option>
+                ${PROGRESS_STAGES.map(st => `<option value="${esc(st)}" ${c.stage === st ? 'selected' : ''}>${esc(st)}</option>`).join('')}
+              </select>
+              <input type="date" class="text-input mono" data-progress-date="${idx}" value="${esc(c.date)}" aria-label="Check ${idx + 1} Date of Seen" title="Date of Seen" />
+              <button type="button" class="progress-clear-btn" data-progress-clear="${idx}" title="Clear check #${idx + 1}" aria-label="Clear check ${idx + 1}">&times;</button>
+            </div>
+          `).join('')}
+        </div>
+        ${mode === 'quick' ? `
+          <div class="progress-actions">
+            <span class="progress-hint">Select stage &amp; <strong>Date of Seen</strong>, then click Save Progress (syncs to Google Sheet cols X–AG).</span>
+            <button type="button" class="btn btn-primary btn-sm" id="saveProgressBtn">Save Progress</button>
+          </div>
+        ` : `<div class="progress-hint">Included automatically when you click <strong>Save Changes</strong> below.</div>`}
+      </div>
+    </div>
+  `;
+}
+
+function readProgressFromModal() {
+  const checks = [];
+  for (let i = 0; i < 5; i++) {
+    const stageEl = $('cardModalBody').querySelector(`[data-progress-stage="${i}"]`);
+    const dateEl = $('cardModalBody').querySelector(`[data-progress-date="${i}"]`);
+    checks.push({
+      stage: stageEl ? stageEl.value.trim() : '',
+      date: dateEl ? dateEl.value.trim() : ''
+    });
+  }
+  return checks;
+}
+
+function wireProgressInteractions(rec, isQuickMode) {
+  const body = $('cardModalBody');
+  const refreshBar = () => {
+    const checks = readProgressFromModal();
+    let count = 0;
+    checks.forEach((c, idx) => {
+      const has = Boolean(c.stage || c.date);
+      if (has) count++;
+      const row = body.querySelector(`[data-progress-row="${idx}"]`);
+      if (row) row.classList.toggle('filled', has);
+    });
+    const fill = $('progressBarFill');
+    if (fill) fill.style.width = `${Math.round((count / 5) * 100)}%`;
+    const badge = $('progressCountBadge');
+    if (badge) {
+      badge.textContent = `${count} / 5 Checked`;
+      badge.className = `pill ${count ? 'pill-rera' : 'pill-pending'}`;
+    }
+  };
+  body.querySelectorAll('[data-progress-stage], [data-progress-date]').forEach(el => {
+    el.addEventListener('change', refreshBar);
+  });
+  body.querySelectorAll('[data-progress-clear]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const i = btn.dataset.progressClear;
+      const st = body.querySelector(`[data-progress-stage="${i}"]`);
+      const dt = body.querySelector(`[data-progress-date="${i}"]`);
+      if (st) st.value = '';
+      if (dt) dt.value = '';
+      refreshBar();
+    });
+  });
+  if (isQuickMode) {
+    $('saveProgressBtn')?.addEventListener('click', async () => {
+      const progressChecks = readProgressFromModal();
+      await saveRecordUpdate({ ...rec, progressChecks }, false);
+    });
+  }
+}
+
 const COLUMNS_CONFIG = {
   responses: [
     { key: 'fileNumber', label: 'File No.', badge: 'file' },
@@ -179,7 +297,11 @@ function mapResponseClient(vals, sheetRow, existingByKey) {
     developerLicense: clean(vals[20]),
     pdfUrl: clean(vals[21]),
     remarks: clean(vals[22]),
-    reraNumber: '', reraLink: '', reraFolder: ''
+    reraNumber: '', reraLink: '', reraFolder: '',
+    progressChecks: [0, 1, 2, 3, 4].map(i => ({
+      stage: clean(vals[23 + i * 2]),
+      date: clean(vals[24 + i * 2])
+    }))
   };
   const key = (rec.caseNumber || rec.fileNumber).toUpperCase().replace(/[^A-Z0-9]/g, '');
   const prev = existingByKey.get(key);
@@ -187,6 +309,9 @@ function mapResponseClient(vals, sheetRow, existingByKey) {
     rec.reraFolder = prev.reraFolder || '';
     rec.reraNumber = prev.reraNumber || '';
     rec.reraLink = prev.reraLink || '';
+    if (!rec.progressChecks.some(c => c.stage || c.date) && Array.isArray(prev.progressChecks)) {
+      rec.progressChecks = normalizeProgressChecks(prev.progressChecks);
+    }
   }
   return rec;
 }
@@ -535,8 +660,13 @@ function renderTable() {
           : `<span class="pill pill-pending cell-click" data-field="${c.key}">Pending</span>`}</td>`;
       }
       if (c.wide) {
+        const ps = getProgressSummary(rec);
+        const pBadge = ps.count
+          ? `<div class="cell-sub"><span class="pill pill-progress">Progress ${ps.count}/5${ps.last?.stage ? ' · ' + esc(ps.last.stage) : ''}${ps.last?.date ? ' · ' + esc(ps.last.date) : ''}</span></div>`
+          : '';
         return `<td>
           <div class="cell-addr cell-click" data-field="${c.key}">${highlightText(val || 'Untitled Site', state.search)}</div>
+          ${pBadge}
           ${rec.remarks ? `<div class="cell-sub">Note: ${highlightText(rec.remarks, state.search)}</div>` : ''}
         </td>`;
       }
@@ -603,7 +733,11 @@ function renderGrid() {
           <div class="meta-item"><span>Block / Sub Plot</span><strong class="mono">${esc(rec.blockNumber || rec.subPlotNumber || '—')}</strong></div>
         </div>
         <div class="site-card-foot">
-          ${rec.reraNumber ? `<span class="pill pill-rera">RERA Reg.</span>` : `<span class="pill pill-pending">CC Entry</span>`}
+          ${(() => {
+            const ps = getProgressSummary(rec);
+            if (ps.count) return `<span class="pill pill-rera">Progress ${ps.count}/5</span>`;
+            return rec.reraNumber ? `<span class="pill pill-rera">RERA Reg.</span>` : `<span class="pill pill-pending">CC Entry</span>`;
+          })()}
           <div class="row-actions">
             ${rec.pdfUrl ? `<a class="pill pill-doc" href="${esc(rec.pdfUrl)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">PDF</a>` : ''}
             ${folderObj ? `<span class="pill pill-rera">${folderObj.fileCount} Docs</span>` : ''}
@@ -820,12 +954,17 @@ function renderCardModal() {
           ${editInput('Remarks', 'remarks', rec.remarks, { full: true, textarea: true })}
         </div>
       </div>
+
+      ${renderProgressSectionHtml(rec, 'edit')}
     `;
+    wireProgressInteractions(rec, false);
     return;
   }
 
   // Read-only Card View
   $('cardModalBody').innerHTML = `
+    ${renderProgressSectionHtml(rec, 'quick')}
+
     <div class="detail-section">
       <div class="detail-section-head"><span>Approvals &amp; Identifiers</span></div>
       <div class="detail-grid">
@@ -914,6 +1053,9 @@ function renderCardModal() {
     const newFolder = $('quickLinkReraSelect').value;
     await saveRecordUpdate({ ...rec, reraFolder: newFolder }, false);
   });
+
+  // Wire 5-stage progressive check interactions
+  wireProgressInteractions(rec, true);
 }
 
 async function saveRecordUpdate(updatedRec, closeAfterEdit = true) {
@@ -1261,9 +1403,14 @@ function bindEvents() {
       'cowName', 'cowLicense',
       'reraNumber', 'reraLink', 'pdfUrl', 'reraFolder', 'remarks'
     ];
+    const pHeaders = [1, 2, 3, 4, 5].flatMap(n => [`PR-${n} Stage`, `PR-${n} Date of Seen`]);
     const escCsv = (v) => { const s = String(v ?? ''); return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
-    const lines = [headers.map(escCsv).join(',')];
-    for (const r of state.filtered) lines.push(keys.map(k => escCsv(r[k] || '')).join(','));
+    const lines = [[...headers, ...pHeaders].map(escCsv).join(',')];
+    for (const r of state.filtered) {
+      const checks = normalizeProgressChecks(r.progressChecks);
+      const pVals = checks.flatMap(c => [c.stage, c.date]);
+      lines.push([...keys.map(k => r[k] || ''), ...pVals].map(escCsv).join(','));
+    }
     const blob = new Blob(['\uFEFF' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
@@ -1365,6 +1512,7 @@ function bindEvents() {
     $('cardModalBody').querySelectorAll('[data-edit-field]').forEach(el => {
       updated[el.dataset.editField] = el.value.trim();
     });
+    updated.progressChecks = readProgressFromModal();
     saveRecordUpdate(updated, true);
   });
 
