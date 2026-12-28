@@ -34,6 +34,26 @@ const PROGRESS_STAGES = [
   '5. Last Story'
 ];
 
+const SITE_STAGES = [
+  '1. Under Construction',
+  '2. Finishing Stage',
+  '3. BU Permission Given'
+];
+
+function stageSelectClass(val) {
+  if (val === '1. Under Construction') return 'stage-1';
+  if (val === '2. Finishing Stage') return 'stage-2';
+  if (val === '3. BU Permission Given') return 'stage-3';
+  return '';
+}
+
+function renderSiteStageSelect(val, dataAttr) {
+  return `<select class="stage-select ${stageSelectClass(val)}" ${dataAttr} aria-label="Site Stage">
+    <option value="">— Select Stage —</option>
+    ${SITE_STAGES.map(s => `<option value="${esc(s)}" ${val === s ? 'selected' : ''}>${esc(s)}</option>`).join('')}
+  </select>`;
+}
+
 function normalizeProgressChecks(raw) {
   const arr = Array.isArray(raw) ? raw : [];
   const out = [];
@@ -82,7 +102,7 @@ function renderProgressSectionHtml(rec, mode = 'quick') {
         </div>
         ${mode === 'quick' ? `
           <div class="progress-actions">
-            <span class="progress-hint">Select stage &amp; <strong>Date of Seen</strong>, then click Save Progress (syncs to Google Sheet cols X–AG).</span>
+            <span class="progress-hint">Select stage &amp; <strong>Date of Seen</strong>, then click Save Progress (syncs to Google Sheet cols X–AG · Site Stage in col AH).</span>
             <button type="button" class="btn btn-primary btn-sm" id="saveProgressBtn">Save Progress</button>
           </div>
         ` : `<div class="progress-hint">Included automatically when you click <strong>Save Changes</strong> below.</div>`}
@@ -155,6 +175,7 @@ const COLUMNS_CONFIG = {
     { key: 'rajachithhiNumber', label: 'Rajachithhi No.', mono: true },
     { key: 'developerName', label: 'Developer' },
     { key: 'archEnggName', label: 'Arch./Engg.' },
+    { key: 'siteStage', label: 'Site Stage', noSort: false },
     { key: '_docs', label: 'Docs & Edit', noSort: true }
   ]
 };
@@ -166,7 +187,7 @@ const SEARCHABLE_KEYS = [
   'address', 'developerName', 'developerLicense',
   'archEnggName', 'archEnggLicense',
   'structuralDesignerName', 'structuralDesignerLicense',
-  'cowName', 'cowLicense', 'reraNumber', 'reraFolder', 'remarks'
+  'cowName', 'cowLicense', 'reraNumber', 'reraFolder', 'siteStage', 'remarks'
 ];
 
 const $ = (id) => document.getElementById(id);
@@ -301,7 +322,8 @@ function mapResponseClient(vals, sheetRow, existingByKey) {
     progressChecks: [0, 1, 2, 3, 4].map(i => ({
       stage: clean(vals[23 + i * 2]),
       date: clean(vals[24 + i * 2])
-    }))
+    })),
+    siteStage: clean(vals[33])
   };
   const key = (rec.caseNumber || rec.fileNumber).toUpperCase().replace(/[^A-Z0-9]/g, '');
   const prev = existingByKey.get(key);
@@ -309,6 +331,7 @@ function mapResponseClient(vals, sheetRow, existingByKey) {
     rec.reraFolder = prev.reraFolder || '';
     rec.reraNumber = prev.reraNumber || '';
     rec.reraLink = prev.reraLink || '';
+    if (!rec.siteStage && prev.siteStage) rec.siteStage = prev.siteStage;
     if (!rec.progressChecks.some(c => c.stage || c.date) && Array.isArray(prev.progressChecks)) {
       rec.progressChecks = normalizeProgressChecks(prev.progressChecks);
     }
@@ -637,6 +660,9 @@ function renderTable() {
   $('tableBody').innerHTML = pageItems.map((rec, relIdx) => {
     const absIdx = start + relIdx;
     const cells = cols.map(c => {
+      if (c.key === 'siteStage') {
+        return `<td onclick="event.stopPropagation()">${renderSiteStageSelect(val, `data-stage-idx="${absIdx}"`)}</td>`;
+      }
       if (c.key === '_docs') {
         const folderObj = getReraFolderObj(rec.reraFolder);
         return `<td><div class="row-actions">
@@ -676,6 +702,18 @@ function renderTable() {
     return `<tr data-idx="${absIdx}">${cells}</tr>`;
   }).join('');
 
+  $('tableBody').querySelectorAll('select[data-stage-idx]').forEach(sel => {
+    sel.addEventListener('click', (e) => e.stopPropagation());
+    sel.addEventListener('change', async (e) => {
+      e.stopPropagation();
+      const idx = Number(sel.dataset.stageIdx);
+      const rec = state.filtered[idx];
+      const val = sel.value;
+      sel.className = `stage-select ${stageSelectClass(val)}`;
+      await saveRecordInline({ ...rec, siteStage: val });
+    });
+  });
+
   $('tableBody').querySelectorAll('button[data-edit-idx]').forEach(btn => {
     btn.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -686,7 +724,7 @@ function renderTable() {
 
   $('tableBody').querySelectorAll('tr').forEach(tr => {
     tr.addEventListener('click', (e) => {
-      if (e.target.closest('button[data-edit-idx]')) return;
+      if (e.target.closest('button[data-edit-idx]') || e.target.closest('select[data-stage-idx]')) return;
       const idx = Number(tr.dataset.idx);
       const cellEl = e.target.closest('.cell-click');
       const clickedField = cellEl ? cellEl.dataset.field : findMatchedField(state.filtered[idx], state.search, state.filterField);
@@ -908,6 +946,13 @@ function renderCardModal() {
           ${editInput('Final Plot Number', 'finalPlotNumber', rec.finalPlotNumber, { mono: true })}
           ${editInput('Sub Plot / Tena Number', 'subPlotNumber', rec.subPlotNumber, { mono: true })}
           ${editInput('Block Number', 'blockNumber', rec.blockNumber, { mono: true })}
+          <label class="field-label">
+            <span>Site Stage</span>
+            <select class="select-input" data-edit-field="siteStage">
+              <option value="">— Select Stage —</option>
+              ${SITE_STAGES.map(s => `<option value="${esc(s)}" ${rec.siteStage === s ? 'selected' : ''}>${esc(s)}</option>`).join('')}
+            </select>
+          </label>
           ${editInput('Status', 'status', rec.status || 'Ongoing')}
         </div>
       </div>
@@ -1006,9 +1051,10 @@ function renderCardModal() {
           ${detailCell('RERA Registration Number', rec.reraNumber, 'reraNumber', true, true)}
           ${detailCell('Remarks', rec.remarks, 'remarks', true)}
         </div>
-        <div class="doc-links-row">
+        <div class="doc-links-row" style="align-items:center">
           ${rec.pdfUrl ? `<a class="btn btn-primary btn-sm" href="${esc(rec.pdfUrl)}" target="_blank" rel="noopener">Open Rajachitthi PDF (Drive)</a>` : `<span class="btn btn-outline btn-sm" style="opacity:0.55;cursor:default">No Rajachitthi Link</span>`}
           ${rec.reraLink ? `<a class="btn btn-outline btn-sm" href="${esc(rec.reraLink)}" target="_blank" rel="noopener">Open GujRERA Portal</a>` : ''}
+          ${renderSiteStageSelect(rec.siteStage || '', 'id="quickSiteStageSelect"')}
         </div>
         ${folderObj ? `
           <div class="rera-file-list">
@@ -1054,8 +1100,46 @@ function renderCardModal() {
     await saveRecordUpdate({ ...rec, reraFolder: newFolder }, false);
   });
 
+  // Wire quick Site Stage dropdown inside card view
+  $('quickSiteStageSelect')?.addEventListener('change', async (e) => {
+    const val = e.target.value;
+    e.target.className = `stage-select ${stageSelectClass(val)}`;
+    await saveRecordUpdate({ ...rec, siteStage: val }, false);
+  });
+
   // Wire 5-stage progressive check interactions
   wireProgressInteractions(rec, true);
+}
+
+async function saveRecordInline(updatedRec) {
+  try {
+    if (state.staticMode) {
+      const list = state.datasets.responses;
+      const saved = { ...updatedRec, updatedAt: new Date().toISOString() };
+      const idx = list.findIndex(r => r.id === saved.id);
+      if (idx !== -1) list[idx] = saved;
+      localStorage.setItem(STORAGE_KEYS.responses, JSON.stringify(list));
+      const sync = await pushStaticAppsScript('update', saved);
+      if (sync?.synced) toast(`Site Stage saved & synced to Google Sheet (col AH)!`, 'success');
+      else if (sync?.error) toast(`Saved on device. Google Sheet sync error: ${sync.error}`, 'error');
+      else toast('Site Stage saved! Connect updated Apps Script URL in Settings to sync to Sheet.', 'info');
+      return;
+    }
+    const res = await fetch('/api/record', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ dataset: 'responses', record: updatedRec })
+    });
+    const data = await res.json();
+    if (!data.ok) throw new Error(data.error || 'Save failed');
+    const idx = state.datasets.responses.findIndex(r => r.id === data.record.id);
+    if (idx !== -1) state.datasets.responses[idx] = data.record;
+    if (data.sync && data.sync.synced) toast('Site Stage saved & synced live to Google Sheet (col AH)!', 'success');
+    else if (data.sync && data.sync.error) toast(`Saved locally. Sheet sync error: ${data.sync.error}`, 'error');
+    else toast('Site Stage saved locally!', 'success');
+  } catch (err) {
+    toast('Failed to save Site Stage: ' + err.message, 'error');
+  }
 }
 
 async function saveRecordUpdate(updatedRec, closeAfterEdit = true) {
@@ -1405,11 +1489,11 @@ function bindEvents() {
     ];
     const pHeaders = [1, 2, 3, 4, 5].flatMap(n => [`PR-${n} Stage`, `PR-${n} Date of Seen`]);
     const escCsv = (v) => { const s = String(v ?? ''); return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
-    const lines = [[...headers, ...pHeaders].map(escCsv).join(',')];
+    const lines = [[...headers, ...pHeaders, 'Site Stage'].map(escCsv).join(',')];
     for (const r of state.filtered) {
       const checks = normalizeProgressChecks(r.progressChecks);
       const pVals = checks.flatMap(c => [c.stage, c.date]);
-      lines.push([...keys.map(k => r[k] || ''), ...pVals].map(escCsv).join(','));
+      lines.push([...keys.map(k => r[k] || ''), ...pVals, r.siteStage || ''].map(escCsv).join(','));
     }
     const blob = new Blob(['\uFEFF' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' });
     const a = document.createElement('a');
