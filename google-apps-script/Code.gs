@@ -101,6 +101,12 @@ function recordToOngoingRow(rec) {
 }
 
 function recordToResponseRow(rec) {
+  const checks = Array.isArray(rec.progressChecks) ? rec.progressChecks : [];
+  const pCols = [];
+  for (let i = 0; i < 5; i++) {
+    const item = checks[i] || {};
+    pCols.push(item.stage || '', item.date || '');
+  }
   return [
     rec.timestamp || new Date().toLocaleString('en-IN'),
     rec.dateOfEntry || '',
@@ -124,8 +130,23 @@ function recordToResponseRow(rec) {
     rec.developerName || '',
     rec.developerLicense || '',
     rec.pdfUrl || '',
-    rec.remarks || ''
+    rec.remarks || '',
+    ...pCols
   ];
+}
+
+function ensureProgressHeaders(sh) {
+  const expected = [
+    'PR-1 Stage', 'PR-1 Date of Seen',
+    'PR-2 Stage', 'PR-2 Date of Seen',
+    'PR-3 Stage', 'PR-3 Date of Seen',
+    'PR-4 Stage', 'PR-4 Date of Seen',
+    'PR-5 Stage', 'PR-5 Date of Seen'
+  ];
+  const existing = sh.getRange(1, 24, 1, 10).getValues()[0];
+  if (existing.every(v => !String(v || '').trim())) {
+    sh.getRange(1, 24, 1, 10).setValues([expected]);
+  }
 }
 
 function doPost(e) {
@@ -149,11 +170,13 @@ function doPost(e) {
       if (!rowNum || rowNum < 2) {
         return jsonOut({ ok: false, error: 'Invalid sheetRow for update' });
       }
+      if (dataset === 'responses') ensureProgressHeaders(sh);
       sh.getRange(rowNum, 1, 1, rowValues.length).setValues([rowValues]);
       return jsonOut({ ok: true, action: 'update', sheetRow: rowNum });
     }
 
     if (body.action === 'append') {
+      if (dataset === 'responses') ensureProgressHeaders(sh);
       sh.appendRow(rowValues);
       const lastRow = sh.getLastRow();
       return jsonOut({ ok: true, action: 'append', sheetRow: lastRow });
