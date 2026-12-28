@@ -1,0 +1,303 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Naranpura Ward — Ongoing Sites &amp; CC Register Dashboard</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Navigation Bar -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M3 21h18"/><path d="M5 21V7l7-4 7 4v14"/><path d="M9 9h1"/><path d="M14 9h1"/><path d="M9 13h1"/><path d="M14 13h1"/><path d="M10 21v-4h4v4"/>
+          </svg>
+        </div>
+        <div class="brand-text">
+          <h1>Naranpura Ongoing Sites</h1>
+          <div class="brand-sub">
+            <span class="status-dot" id="syncDot"></span>
+            <span id="syncStatusText">Google Sheet Snapshot Loaded</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="topbar-search">
+        <svg class="search-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>
+        </svg>
+        <input id="globalSearch" type="text" placeholder="Search any cell value (CC No, FP No, Site Name, RERA, Developer, Case No)..." autocomplete="off" />
+        <kbd class="kbd-hint" title="Press Enter to open card popup for the first match">Enter</kbd>
+        <button id="clearSearchBtn" class="icon-clear hidden" title="Clear search" aria-label="Clear search">&times;</button>
+      </div>
+
+      <div class="topbar-actions">
+        <button class="btn btn-primary" id="addEntryBtn">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+          <span>Add Entry</span>
+        </button>
+        <button class="btn btn-ghost" id="syncPullBtn" title="Pull latest rows from Google Sheet">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>
+          <span class="hide-sm">Sync</span>
+        </button>
+        <button class="btn btn-ghost" id="settingsBtn" title="Google Sheet sync & RERA folder settings">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+          <span class="hide-sm">Settings</span>
+        </button>
+        <button class="btn btn-icon" id="themeToggleBtn" title="Toggle dark/light mode" aria-label="Toggle theme">
+          <svg id="themeIconSun" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32 1.41-1.41"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- Dataset Navigation Tabs -->
+    <nav class="tabbar" aria-label="Datasets">
+      <div class="tabs">
+        <button class="tab active" data-tab="responses">
+          <span>CC Responses</span>
+          <span class="tab-badge" id="badgeResponses">0</span>
+        </button>
+        <button class="tab" data-tab="rera">
+          <span>RERA Documents</span>
+          <span class="tab-badge" id="badgeRera">0</span>
+        </button>
+      </div>
+      <div class="tabbar-meta">
+        <a id="openGoogleSheetLink" href="https://docs.google.com/spreadsheets/d/1hUPohxe7bjz6o00DdZaML_nulPWveUoVxKZoweioQs8/edit" target="_blank" rel="noopener" class="sheet-link">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
+          <span>Open Google Sheet</span>
+        </a>
+      </div>
+    </nav>
+
+    <!-- Main Content -->
+    <main class="main-content">
+      <!-- KPI Strip -->
+      <section class="kpi-strip" id="kpiStrip"></section>
+
+      <!-- Records View (Ongoing / Responses / Excel) -->
+      <section id="recordsView">
+        <div class="toolbar">
+          <div class="toolbar-filters">
+            <select id="filterTp" class="select-input" aria-label="Filter by TP Scheme">
+              <option value="">All T.P. Schemes</option>
+              <option value="29 (NARANPURA)">TP 29 (Naranpura)</option>
+              <option value="19 (MEMNAGAR)">TP 19 (Memnagar)</option>
+            </select>
+            <select id="filterDocs" class="select-input" aria-label="Filter by Documents">
+              <option value="">All Documents</option>
+              <option value="has_rera_folder">Has Local RERA PDFs</option>
+              <option value="has_rera_no">Has RERA No.</option>
+              <option value="missing_rera_no">Missing RERA No.</option>
+              <option value="has_pdf">Has Rajachitthi PDF</option>
+              <option value="has_remarks">Has Remarks</option>
+            </select>
+            <select id="filterYear" class="select-input" aria-label="Filter by Issue Year">
+              <option value="">All Years</option>
+            </select>
+            <select id="filterField" class="select-input" aria-label="Search Scope">
+              <option value="all">Search: All Columns</option>
+              <option value="fileNumber">File Number</option>
+              <option value="finalPlotNumber">Final Plot No.</option>
+              <option value="address">Site / Address</option>
+              <option value="developerName">Developer Name</option>
+              <option value="caseNumber">Case Number</option>
+              <option value="rajachithhiNumber">Rajachithhi No.</option>
+              <option value="reraNumber">RERA Number</option>
+              <option value="archEnggName">Arch. / Engg. Name</option>
+            </select>
+            <button class="btn btn-text hidden" id="resetFiltersBtn">Reset Filters</button>
+          </div>
+          <div class="toolbar-right">
+            <span class="result-count" id="resultCount">0 records</span>
+            <div class="view-toggle" role="group" aria-label="View mode">
+              <button class="toggle-btn active" id="viewTableBtn" title="Table View">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M3 15h18M9 3v18"/></svg>
+              </button>
+              <button class="toggle-btn" id="viewGridBtn" title="Card Grid View">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
+              </button>
+            </div>
+            <button class="btn btn-outline btn-sm" id="exportCsvBtn">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+              <span>Export CSV</span>
+            </button>
+          </div>
+        </div>
+
+        <div id="activeFilterChips" class="chip-row hidden"></div>
+
+        <div class="hint-banner">
+          <span>Tip: Click any <strong>cell value</strong> (or press <kbd>Enter</kbd> after searching) to view the full row card, or click <strong>Edit</strong> on any row to update &amp; sync directly with Google Sheet.</span>
+        </div>
+
+        <!-- Table Container -->
+        <div class="table-card" id="tableContainer">
+          <div class="table-scroll">
+            <table class="data-table">
+              <thead>
+                <tr id="tableHeadRow"></tr>
+              </thead>
+              <tbody id="tableBody"></tbody>
+            </table>
+          </div>
+          <div class="empty-state hidden" id="emptyState">
+            <div class="empty-icon">⌕</div>
+            <h3>No matching records found</h3>
+            <p>Try clearing filters or searching by a partial File No., FP No., or site name.</p>
+            <button class="btn btn-outline" id="emptyResetBtn">Clear all filters</button>
+          </div>
+          <div class="pagination" id="paginationBar"></div>
+        </div>
+
+        <!-- Card Grid Container -->
+        <div class="card-grid hidden" id="cardGridContainer"></div>
+      </section>
+
+      <!-- RERA Documents Explorer View -->
+      <section id="reraView" class="hidden">
+        <div class="toolbar">
+          <div class="toolbar-filters">
+            <span class="result-count" id="reraCountLabel">0 folders</span>
+          </div>
+          <div class="toolbar-right">
+            <button class="btn btn-outline btn-sm" id="rescanReraBtn">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>
+              <span>Rescan Folder</span>
+            </button>
+          </div>
+        </div>
+        <div class="rera-grid" id="reraFoldersGrid"></div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Row Detail / Edit Card Popup Modal -->
+  <div class="modal-backdrop hidden" id="cardModalBackdrop" role="dialog" aria-modal="true" aria-labelledby="cardModalTitle">
+    <div class="modal-card modal-xl">
+      <div class="modal-head">
+        <div class="modal-head-left">
+          <div class="modal-badges" id="cardModalBadges"></div>
+          <h2 id="cardModalTitle">Site Details</h2>
+          <p class="modal-subtitle" id="cardModalSubtitle"></p>
+        </div>
+        <div class="modal-head-actions">
+          <div class="nav-pair" id="cardNavPair">
+            <button class="btn btn-icon btn-sm" id="prevCardBtn" title="Previous record (←)">&larr;</button>
+            <span class="nav-pos" id="cardNavPos">1 / 1</span>
+            <button class="btn btn-icon btn-sm" id="nextCardBtn" title="Next record (→)">&rarr;</button>
+          </div>
+          <button class="btn btn-outline btn-sm" id="copyCardBtn" title="Copy record summary">Copy</button>
+          <button class="btn btn-outline btn-sm" id="printCardBtn" title="Print card">Print</button>
+          <button class="btn btn-primary btn-sm" id="editCardToggleBtn">Edit Record</button>
+          <button class="btn btn-icon" id="closeCardModalBtn" title="Close (Esc)" aria-label="Close">&times;</button>
+        </div>
+      </div>
+
+      <div class="modal-body" id="cardModalBody"></div>
+
+      <div class="modal-foot hidden" id="cardEditFooter">
+        <button class="btn btn-danger btn-sm" id="deleteCardBtn">Delete Entry</button>
+        <div class="foot-right">
+          <button class="btn btn-ghost btn-sm" id="cancelEditBtn">Cancel</button>
+          <button class="btn btn-primary btn-sm" id="saveCardBtn">Save Changes</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Inline PDF Preview Modal -->
+  <div class="modal-backdrop hidden" id="pdfModalBackdrop" role="dialog" aria-modal="true">
+    <div class="modal-card modal-pdf">
+      <div class="modal-head">
+        <div class="modal-head-left">
+          <h2 id="pdfModalTitle">Document Preview</h2>
+          <p class="modal-subtitle" id="pdfModalSubtitle"></p>
+        </div>
+        <div class="modal-head-actions">
+          <a id="pdfOpenNewTabBtn" href="#" target="_blank" rel="noopener" class="btn btn-outline btn-sm">Open in New Tab</a>
+          <button class="btn btn-icon" id="closePdfModalBtn" aria-label="Close">&times;</button>
+        </div>
+      </div>
+      <div class="pdf-frame-wrap">
+        <iframe id="pdfPreviewFrame" title="PDF Preview"></iframe>
+      </div>
+    </div>
+  </div>
+
+  <!-- Settings & Google Sheet Sync Modal -->
+  <div class="modal-backdrop hidden" id="settingsModalBackdrop" role="dialog" aria-modal="true">
+    <div class="modal-card modal-lg">
+      <div class="modal-head">
+        <div class="modal-head-left">
+          <h2>Google Sheet Sync &amp; Settings</h2>
+          <p class="modal-subtitle">Connect your Google Sheet for real-time 2-way online editing</p>
+        </div>
+        <button class="btn btn-icon" id="closeSettingsModalBtn" aria-label="Close">&times;</button>
+      </div>
+      <div class="modal-body settings-body">
+        <div class="settings-section">
+          <h3>Google Sheet Backend</h3>
+          <label class="field-label">
+            <span>Spreadsheet ID</span>
+            <input type="text" id="setSpreadsheetId" class="text-input mono" />
+          </label>
+          <label class="field-label">
+            <span>Apps Script Web App URL <span class="opt">(for live online edits &amp; additions)</span></span>
+            <input type="url" id="setAppsScriptUrl" class="text-input mono" placeholder="https://script.google.com/macros/s/.../exec" />
+          </label>
+          <label class="field-label">
+            <span>Optional API Token <span class="opt">(must match API_TOKEN in Code.gs)</span></span>
+            <input type="password" id="setAppsScriptToken" class="text-input mono" placeholder="Leave blank if not set" />
+          </label>
+          <div class="btn-row">
+            <button class="btn btn-outline btn-sm" id="testSyncBtn">Test Connection</button>
+            <button class="btn btn-outline btn-sm" id="copyAppsScriptBtn">Copy Code.gs Script</button>
+          </div>
+          <div class="info-box">
+            <strong>2-Minute Live Sync Setup:</strong>
+            <ol>
+              <li>Open your Google Sheet → <strong>Extensions → Apps Script</strong>.</li>
+              <li>Click <strong>Copy Code.gs Script</strong> above and paste it into the editor (replacing existing text).</li>
+              <li>Click <strong>Deploy → New deployment → Web app</strong> (Execute as: <em>Me</em>, Access: <em>Anyone</em>).</li>
+              <li>Paste the generated Web App URL above and click <strong>Save Settings</strong>. Now every edit/add inside this dashboard saves straight to your Google Sheet!</li>
+            </ol>
+          </div>
+        </div>
+
+        <div class="settings-section">
+          <h3>Local RERA Documents Folder</h3>
+          <label class="field-label">
+            <span>Folder Path on PC</span>
+            <input type="text" id="setReraPath" class="text-input mono" />
+          </label>
+          <p class="field-help">Linked automatically from your <code>RERA DOCUMENTS.lnk</code> shortcut. Every PDF inside site subfolders can be previewed directly inside the site card popup.</p>
+        </div>
+
+        <div class="settings-section">
+          <h3>Sync Info</h3>
+          <div class="sync-meta-grid" id="syncMetaInfo"></div>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <div></div>
+        <div class="foot-right">
+          <button class="btn btn-ghost btn-sm" id="cancelSettingsBtn">Cancel</button>
+          <button class="btn btn-primary btn-sm" id="saveSettingsBtn">Save Settings</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Container -->
+  <div class="toast-stack" id="toastStack" aria-live="polite"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>
