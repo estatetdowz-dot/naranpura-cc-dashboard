@@ -1,0 +1,12 @@
+{
+  "name": "naranpura-ongoing-sites-dashboard",
+  "version": "1.0.0",
+  "description": "Editable Ongoing Sites & CC Register Dashboard for Naranpura Ward with Google Sheets backend sync and local RERA document browser.",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
