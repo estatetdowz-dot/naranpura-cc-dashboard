@@ -2,10 +2,8 @@
 const state = {
   meta: {},
   datasets: { responses: [] },
-  reraFolders: [],
-  reraRootExists: false,
   staticMode: false,
-  activeTab: 'responses', // responses | rera
+  activeTab: 'responses',
   viewMode: 'table',      // table | grid
   search: '',
   filterField: 'all',
@@ -22,8 +20,7 @@ const state = {
 };
 
 const STORAGE_KEYS = {
-  settings: 'naranpura_dash_settings_v1',
-  responses: 'naranpura_dash_responses_v1'
+  settings: 'naranpura_dash_settings_v1'
 };
 
 const PROGRESS_STAGES = [
@@ -187,7 +184,7 @@ const SEARCHABLE_KEYS = [
   'address', 'developerName', 'developerLicense',
   'archEnggName', 'archEnggLicense',
   'structuralDesignerName', 'structuralDesignerLicense',
-  'cowName', 'cowLicense', 'reraNumber', 'reraFolder', 'siteStage', 'remarks'
+  'cowName', 'cowLicense', 'reraNumber', 'siteStage', 'remarks'
 ];
 
 const $ = (id) => document.getElementById(id);
@@ -241,15 +238,6 @@ function findMatchedField(rec, query, fieldScope = 'all') {
     if (String(rec[key] || '').toLowerCase().includes(q)) return key;
   }
   return '';
-}
-
-function getReraFolderObj(folderName) {
-  if (!folderName) return null;
-  return state.reraFolders.find(f => f.folder === folderName) || null;
-}
-
-function buildReraFileUrl(folder, relPath) {
-  return `/api/rera-file?folder=${encodeURIComponent(folder)}&file=${encodeURIComponent(relPath)}`;
 }
 
 /* ==================== STATIC (GITHUB PAGES) HELPERS ==================== */
@@ -318,7 +306,7 @@ function mapResponseClient(vals, sheetRow, existingByKey) {
     developerLicense: clean(vals[20]),
     pdfUrl: clean(vals[21]),
     remarks: clean(vals[22]),
-    reraNumber: '', reraLink: '', reraFolder: '',
+    reraNumber: '', reraLink: '',
     progressChecks: [0, 1, 2, 3, 4].map(i => ({
       stage: clean(vals[23 + i * 2]),
       date: clean(vals[24 + i * 2])
@@ -328,7 +316,6 @@ function mapResponseClient(vals, sheetRow, existingByKey) {
   const key = (rec.caseNumber || rec.fileNumber).toUpperCase().replace(/[^A-Z0-9]/g, '');
   const prev = existingByKey.get(key);
   if (prev) {
-    rec.reraFolder = prev.reraFolder || '';
     rec.reraNumber = prev.reraNumber || '';
     rec.reraLink = prev.reraLink || '';
     if (!rec.siteStage && prev.siteStage) rec.siteStage = prev.siteStage;
@@ -380,19 +367,18 @@ async function loadData() {
     state.staticMode = false;
     state.meta = data.meta || {};
     state.datasets = { responses: data.datasets?.responses || [] };
-    state.reraFolders = data.reraFolders || [];
-    state.reraRootExists = Boolean(data.reraRootExists);
     updateHeaderAndBadges();
     populateYearFilter();
     render();
     return;
   } catch {
-    // Fallback to online GitHub Pages static mode
+    // Online GitHub Pages static mode (server-first Google Sheet API)
     state.staticMode = true;
   }
 
   try {
-    const res = await fetch('./data/db.json', { cache: 'no-store' });
+    // Load base metadata from ./data/db.json (no offline row cache!)
+    const res = await fetch('./data/db.json?t=' + Date.now(), { cache: 'no-store' });
     const seed = await res.json();
     const savedSettings = getStoredSettings();
     state.meta = {
@@ -401,25 +387,14 @@ async function loadData() {
       spreadsheetId: savedSettings.spreadsheetId || seed.meta?.spreadsheetId || '',
       hasToken: Boolean(savedSettings.appsScriptToken)
     };
-    state.reraFolders = seed.reraFolders || [];
-    state.reraRootExists = false;
-
-    const cached = localStorage.getItem(STORAGE_KEYS.responses);
-    if (cached) {
-      try { state.datasets.responses = JSON.parse(cached); }
-      catch { state.datasets.responses = seed.datasets?.responses || []; }
-    } else {
-      state.datasets.responses = seed.datasets?.responses || [];
-    }
+    state.datasets = { responses: seed.datasets?.responses || [] };
 
     updateHeaderAndBadges();
     populateYearFilter();
     render();
 
-    // Auto-refresh live if Apps Script Web App URL is configured
-    if (state.meta.appsScriptUrl) {
-      pullFromGoogleSheet(true);
-    }
+    // Always pull live from Google Sheet API on load (Apps Script URL or public CSV)
+    await pullFromGoogleSheet(true);
   } catch (err) {
     toast('Error loading dashboard data: ' + err.message, 'error');
   }
@@ -427,18 +402,16 @@ async function loadData() {
 
 function updateHeaderAndBadges() {
   $('badgeResponses').textContent = state.datasets.responses.length;
-  $('badgeRera').textContent = state.reraFolders.length;
 
   const isLive = Boolean(state.meta.appsScriptUrl);
   const dot = $('syncDot');
   const txt = $('syncStatusText');
   if (isLive) {
     dot.classList.add('connected');
-    txt.textContent = state.staticMode ? 'Online · Live Google Sheet Sync' : 'Live 2-Way Google Sheet Sync Active';
+    txt.textContent = 'Google Sheet API Connected (Live)';
   } else {
     dot.classList.remove('connected');
-    const ts = state.meta.lastSyncedAt ? new Date(state.meta.lastSyncedAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '';
-    txt.textContent = state.staticMode ? `Online Mode · Connect Apps Script to Sync` : `Local Editable Mode · Snapshot ${ts}`;
+    txt.textContent = 'Read-Only Mode · Connect Apps Script URL in Settings';
   }
   if (state.meta.spreadsheetUrl) {
     $('openGoogleSheetLink').href = state.meta.spreadsheetUrl;
@@ -472,10 +445,10 @@ function getFilteredRecords() {
       const y2 = extractYear(rec.dateOfEntry);
       if (y1 !== state.filterYear && y2 !== state.filterYear) return false;
     }
-    if (state.filterDocs === 'has_rera_folder' && !rec.reraFolder) return false;
     if (state.filterDocs === 'has_rera_no' && !rec.reraNumber) return false;
     if (state.filterDocs === 'missing_rera_no' && rec.reraNumber) return false;
     if (state.filterDocs === 'has_pdf' && !rec.pdfUrl) return false;
+    if (state.filterDocs === 'has_stage' && !rec.siteStage) return false;
     if (state.filterDocs === 'has_remarks' && !rec.remarks) return false;
 
     if (q) {
@@ -512,16 +485,7 @@ function getFilteredRecords() {
 
 /* ==================== RENDERING ==================== */
 function render() {
-  const isRera = state.activeTab === 'rera';
-  $('recordsView').classList.toggle('hidden', isRera);
-  $('reraView').classList.toggle('hidden', !isRera);
-
   renderKpis();
-
-  if (isRera) {
-    renderReraFolders();
-    return;
-  }
 
   state.filtered = getFilteredRecords();
   $('resultCount').textContent = `${state.filtered.length} record${state.filtered.length === 1 ? '' : 's'}`;
@@ -541,39 +505,11 @@ function render() {
 }
 
 function renderKpis() {
-  if (state.activeTab === 'rera') {
-    const totalFiles = state.reraFolders.reduce((s, f) => s + f.fileCount, 0);
-    const linkedResp = state.datasets.responses.filter(o => o.reraFolder).length;
-    $('kpiStrip').innerHTML = `
-      <div class="kpi-card">
-        <span class="kpi-label">RERA Folders</span>
-        <span class="kpi-value">${state.reraFolders.length}</span>
-        <span class="kpi-sub">Site-wise directories</span>
-      </div>
-      <div class="kpi-card">
-        <span class="kpi-label">Total PDF Files</span>
-        <span class="kpi-value">${totalFiles}</span>
-        <span class="kpi-sub">${state.staticMode ? 'Available on office PC' : 'Preview directly in app'}</span>
-      </div>
-      <div class="kpi-card">
-        <span class="kpi-label">Linked to CC Entries</span>
-        <span class="kpi-value">${linkedResp}</span>
-        <span class="kpi-sub">Auto-matched entries</span>
-      </div>
-      <div class="kpi-card">
-        <span class="kpi-label">Folder Status</span>
-        <span class="kpi-value" style="font-size:18px;color:${state.reraRootExists ? 'var(--emerald)' : 'var(--amber)'}">${state.reraRootExists ? 'Connected' : (state.staticMode ? 'Local PC Only' : 'Offline')}</span>
-        <span class="kpi-sub">${state.reraRootExists ? 'Shortcut path live' : (state.staticMode ? 'Indexed list visible online' : 'Check path in Settings')}</span>
-      </div>
-    `;
-    return;
-  }
-
   const list = state.datasets[state.activeTab] || [];
   const tp29 = list.filter(r => r.tpSchemeNumber.includes('29')).length;
   const tp19 = list.filter(r => r.tpSchemeNumber.includes('19')).length;
   const withReraNo = list.filter(r => r.reraNumber).length;
-  const withReraFolder = list.filter(r => r.reraFolder).length;
+  const withStage = list.filter(r => r.siteStage).length;
   const withPdf = list.filter(r => r.pdfUrl).length;
 
   const cards = [
@@ -581,7 +517,7 @@ function renderKpis() {
     { key: 'tp29', label: 'TP 29 (Naranpura)', value: tp29, sub: `${Math.round((tp29 / (list.length || 1)) * 100)}% of records` },
     { key: 'tp19', label: 'TP 19 (Memnagar)', value: tp19, sub: `${Math.round((tp19 / (list.length || 1)) * 100)}% of records` },
     { key: 'rera_no', label: 'RERA Registered', value: withReraNo, sub: `${list.length - withReraNo} without RERA no.` },
-    { key: 'rera_folder', label: 'Local RERA PDFs', value: withReraFolder, sub: 'Click to filter matched' },
+    { key: 'has_stage', label: 'Site Stage Set', value: withStage, sub: 'Updated in Google Sheet' },
     { key: 'pdf', label: 'Rajachitthi PDFs', value: withPdf, sub: 'Google Drive links' }
   ];
 
@@ -602,7 +538,7 @@ function renderKpis() {
       if (state.quickKpi === 'tp29') state.filterTp = '29 (NARANPURA)';
       if (state.quickKpi === 'tp19') state.filterTp = '19 (MEMNAGAR)';
       if (state.quickKpi === 'rera_no') state.filterDocs = 'has_rera_no';
-      if (state.quickKpi === 'rera_folder') state.filterDocs = 'has_rera_folder';
+      if (state.quickKpi === 'has_stage') state.filterDocs = 'has_stage';
       if (state.quickKpi === 'pdf') state.filterDocs = 'has_pdf';
       $('filterTp').value = state.filterTp;
       $('filterDocs').value = state.filterDocs;
@@ -665,10 +601,8 @@ function renderTable() {
         return `<td onclick="event.stopPropagation()">${renderSiteStageSelect(val, `data-stage-idx="${absIdx}"`)}</td>`;
       }
       if (c.key === '_docs') {
-        const folderObj = getReraFolderObj(rec.reraFolder);
         return `<td><div class="row-actions">
-          ${rec.pdfUrl ? `<a class="pill pill-doc" href="${esc(rec.pdfUrl)}" target="_blank" rel="noopener" onclick="event.stopPropagation()" title="Open Rajachitthi PDF">PDF</a>` : ''}
-          ${folderObj ? `<span class="pill pill-rera" title="${esc(folderObj.folder)}">${folderObj.fileCount} RERA</span>` : ''}
+          ${rec.pdfUrl ? `<a class="pill pill-doc" href="${esc(rec.pdfUrl)}" target="_blank" rel="noopener" onclick="event.stopPropagation()" title="Open Rajachitthi PDF (Drive)">PDF</a>` : ''}
           <button type="button" class="btn-edit-row" data-edit-idx="${absIdx}" title="Edit this entry & sync to Google Sheet">Edit</button>
         </div></td>`;
       }
@@ -754,7 +688,6 @@ function renderGrid() {
   }
   const slice = state.filtered.slice(0, 120);
   container.innerHTML = slice.map((rec, idx) => {
-    const folderObj = getReraFolderObj(rec.reraFolder);
     const tpCls = rec.tpSchemeNumber.includes('29') ? 'pill-tp29' : 'pill-tp19';
     const tpShort = rec.tpSchemeNumber.includes('29') ? 'TP 29' : rec.tpSchemeNumber.includes('19') ? 'TP 19' : rec.tpSchemeNumber;
     return `
@@ -768,7 +701,7 @@ function renderGrid() {
           <div class="meta-item"><span>Final Plot</span><strong class="mono">${highlightText(rec.finalPlotNumber || '—', state.search)}</strong></div>
           <div class="meta-item"><span>Issued Date</span><strong class="mono">${esc(rec.rajachithhiIssuedDate || '—')}</strong></div>
           <div class="meta-item"><span>Developer</span><strong>${highlightText(rec.developerName || '—', state.search)}</strong></div>
-          <div class="meta-item"><span>Block / Sub Plot</span><strong class="mono">${esc(rec.blockNumber || rec.subPlotNumber || '—')}</strong></div>
+          <div class="meta-item"><span>Site Stage</span><strong>${esc(rec.siteStage || '—')}</strong></div>
         </div>
         <div class="site-card-foot">
           ${(() => {
@@ -778,7 +711,6 @@ function renderGrid() {
           })()}
           <div class="row-actions">
             ${rec.pdfUrl ? `<a class="pill pill-doc" href="${esc(rec.pdfUrl)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">PDF</a>` : ''}
-            ${folderObj ? `<span class="pill pill-rera">${folderObj.fileCount} Docs</span>` : ''}
             <button type="button" class="btn-edit-row" data-grid-edit-idx="${idx}">Edit</button>
           </div>
         </div>
@@ -798,53 +730,6 @@ function renderGrid() {
     card.addEventListener('click', () => {
       const idx = Number(card.dataset.idx);
       openCardModal(state.activeTab, state.filtered[idx], idx, findMatchedField(state.filtered[idx], state.search, state.filterField));
-    });
-  });
-}
-
-function renderReraFolders() {
-  const q = state.search.trim().toLowerCase();
-  const list = state.reraFolders.filter(f => {
-    if (!q) return true;
-    return f.folder.toLowerCase().includes(q) || f.files.some(file => file.name.toLowerCase().includes(q));
-  });
-  $('reraCountLabel').textContent = `${list.length} of ${state.reraFolders.length} site folders`;
-
-  if (!list.length) {
-    $('reraFoldersGrid').innerHTML = `<div class="table-card empty-state" style="grid-column:1/-1"><h3>No RERA folders match</h3><p>${state.reraRootExists ? 'Try a different search term.' : 'Check RERA folder path in Settings.'}</p></div>`;
-    return;
-  }
-
-  $('reraFoldersGrid').innerHTML = list.map(f => {
-    const linked = state.datasets.responses.find(o => o.reraFolder === f.folder);
-    return `
-      <div class="rera-folder-card">
-        <div class="rera-folder-head">
-          <div>
-            <div class="rera-folder-name">${highlightText(f.folder, state.search)}</div>
-            <div style="font-size:11.5px;color:var(--text-muted);margin-top:3px">
-              ${linked ? `Linked to <strong>${esc(linked.fileNumber)}</strong>` : 'Unlinked folder'}
-            </div>
-          </div>
-          <span class="pill pill-rera">${f.fileCount} PDF${f.fileCount === 1 ? '' : 's'}</span>
-        </div>
-        <div class="rera-file-list">
-          ${f.files.map(file => `
-            <div class="rera-file-item">
-              <span class="rera-file-name" title="${esc(file.name)}">${highlightText(file.name, state.search)}</span>
-              <span class="rera-file-meta">${formatBytes(file.size)}</span>
-              <button class="btn btn-outline btn-sm" style="height:26px;padding:0 8px;font-size:11px"
-                data-preview-folder="${esc(f.folder)}" data-preview-file="${esc(file.relPath)}" data-preview-name="${esc(file.name)}">View</button>
-            </div>
-          `).join('')}
-        </div>
-      </div>
-    `;
-  }).join('');
-
-  $('reraFoldersGrid').querySelectorAll('button[data-preview-folder]').forEach(btn => {
-    btn.addEventListener('click', () => {
-      openPdfPreview(btn.dataset.previewFolder, btn.dataset.previewFile, btn.dataset.previewName);
     });
   });
 }
@@ -899,7 +784,6 @@ function renderCardModal() {
   const ac = state.activeCard;
   if (!ac) return;
   const rec = ac.record;
-  const folderObj = getReraFolderObj(rec.reraFolder);
 
   // Header
   const badges = [];
@@ -989,13 +873,6 @@ function renderCardModal() {
           ${editInput('RERA Registration Number', 'reraNumber', rec.reraNumber, { mono: true, full: true })}
           ${editInput('RERA Portal Link', 'reraLink', rec.reraLink, { mono: true, full: true })}
           ${editInput('Rajachitthi PDF URL (Google Drive)', 'pdfUrl', rec.pdfUrl, { mono: true, full: true })}
-          <label class="field-label span-full">
-            <span>Linked Local RERA Folder</span>
-            <select class="select-input" data-edit-field="reraFolder">
-              <option value="">— Not linked —</option>
-              ${state.reraFolders.map(f => `<option value="${esc(f.folder)}" ${rec.reraFolder === f.folder ? 'selected' : ''}>${esc(f.folder)} (${f.fileCount} files)</option>`).join('')}
-            </select>
-          </label>
           ${editInput('Remarks', 'remarks', rec.remarks, { full: true, textarea: true })}
         </div>
       </div>
@@ -1043,8 +920,7 @@ function renderCardModal() {
 
     <div class="detail-section">
       <div class="detail-section-head">
-        <span>RERA &amp; Documents</span>
-        ${folderObj ? `<span class="pill pill-rera">${folderObj.fileCount} Local PDF${folderObj.fileCount === 1 ? '' : 's'}</span>` : ''}
+        <span>RERA, Links &amp; Site Stage</span>
       </div>
       <div class="doc-panel">
         <div class="detail-grid" style="border:1px solid var(--border);border-radius:8px;overflow:hidden">
@@ -1056,26 +932,6 @@ function renderCardModal() {
           ${rec.reraLink ? `<a class="btn btn-outline btn-sm" href="${esc(rec.reraLink)}" target="_blank" rel="noopener">Open GujRERA Portal</a>` : ''}
           ${renderSiteStageSelect(rec.siteStage || '', 'id="quickSiteStageSelect"')}
         </div>
-        ${folderObj ? `
-          <div class="rera-file-list">
-            ${folderObj.files.map(file => `
-              <div class="rera-file-item">
-                <span class="rera-file-name" title="${esc(file.name)}">${esc(file.name)}</span>
-                <span class="rera-file-meta">${formatBytes(file.size)} · ${esc(file.lastModified)}</span>
-                <button class="btn btn-outline btn-sm" style="height:27px;padding:0 10px;font-size:11.5px"
-                  data-preview-folder="${esc(folderObj.folder)}" data-preview-file="${esc(file.relPath)}" data-preview-name="${esc(file.name)}">Preview PDF</button>
-              </div>
-            `).join('')}
-          </div>
-        ` : `<div style="font-size:12.2px;color:var(--text-muted)">No local RERA folder linked yet. Pick one below to attach site PDFs directly to this card:</div>`}
-        <div class="rera-linker">
-          <strong>Link RERA Folder:</strong>
-          <select id="quickLinkReraSelect" class="select-input">
-            <option value="">— Select site folder (${state.reraFolders.length} available) —</option>
-            ${state.reraFolders.map(f => `<option value="${esc(f.folder)}" ${rec.reraFolder === f.folder ? 'selected' : ''}>${esc(f.folder)} (${f.fileCount} PDFs)</option>`).join('')}
-          </select>
-          <button class="btn btn-outline btn-sm" id="quickLinkReraBtn">Save Link</button>
-        </div>
       </div>
     </div>
   `;
@@ -1085,19 +941,6 @@ function renderCardModal() {
     btn.addEventListener('click', () => {
       navigator.clipboard.writeText(btn.dataset.copy || '').then(() => toast('Copied to clipboard', 'success'));
     });
-  });
-
-  // Wire PDF preview buttons
-  $('cardModalBody').querySelectorAll('button[data-preview-folder]').forEach(btn => {
-    btn.addEventListener('click', () => {
-      openPdfPreview(btn.dataset.previewFolder, btn.dataset.previewFile, btn.dataset.previewName);
-    });
-  });
-
-  // Wire quick RERA folder linker
-  $('quickLinkReraBtn')?.addEventListener('click', async () => {
-    const newFolder = $('quickLinkReraSelect').value;
-    await saveRecordUpdate({ ...rec, reraFolder: newFolder }, false);
   });
 
   // Wire quick Site Stage dropdown inside card view
@@ -1114,15 +957,22 @@ function renderCardModal() {
 async function saveRecordInline(updatedRec) {
   try {
     if (state.staticMode) {
+      if (!state.meta.appsScriptUrl) {
+        toast('Connect Google Apps Script Web App URL in Settings to save changes to Google Sheet.', 'error');
+        render();
+        return;
+      }
+      const sync = await pushStaticAppsScript('update', updatedRec);
+      if (!sync?.synced) {
+        toast(`Google Sheet save failed: ${sync?.error || 'Unknown error'}`, 'error');
+        render();
+        return;
+      }
       const list = state.datasets.responses;
-      const saved = { ...updatedRec, updatedAt: new Date().toISOString() };
-      const idx = list.findIndex(r => r.id === saved.id);
-      if (idx !== -1) list[idx] = saved;
-      localStorage.setItem(STORAGE_KEYS.responses, JSON.stringify(list));
-      const sync = await pushStaticAppsScript('update', saved);
-      if (sync?.synced) toast(`Site Stage saved & synced to Google Sheet (col AH)!`, 'success');
-      else if (sync?.error) toast(`Saved on device. Google Sheet sync error: ${sync.error}`, 'error');
-      else toast('Site Stage saved! Connect updated Apps Script URL in Settings to sync to Sheet.', 'info');
+      const idx = list.findIndex(r => r.id === updatedRec.id);
+      if (idx !== -1) list[idx] = { ...updatedRec, updatedAt: new Date().toISOString() };
+      renderKpis();
+      toast('Site Stage saved live to Google Sheet (col AH)!', 'success');
       return;
     }
     const res = await fetch('/api/record', {
@@ -1134,9 +984,10 @@ async function saveRecordInline(updatedRec) {
     if (!data.ok) throw new Error(data.error || 'Save failed');
     const idx = state.datasets.responses.findIndex(r => r.id === data.record.id);
     if (idx !== -1) state.datasets.responses[idx] = data.record;
-    if (data.sync && data.sync.synced) toast('Site Stage saved & synced live to Google Sheet (col AH)!', 'success');
-    else if (data.sync && data.sync.error) toast(`Saved locally. Sheet sync error: ${data.sync.error}`, 'error');
-    else toast('Site Stage saved locally!', 'success');
+    renderKpis();
+    if (data.sync && data.sync.synced) toast('Site Stage saved live to Google Sheet (col AH)!', 'success');
+    else if (data.sync && data.sync.error) toast(`Sheet sync error: ${data.sync.error}`, 'error');
+    else toast('Connect Apps Script Web App URL in Settings to sync to Google Sheet.', 'info');
   } catch (err) {
     toast('Failed to save Site Stage: ' + err.message, 'error');
   }
@@ -1148,6 +999,10 @@ async function saveRecordUpdate(updatedRec, closeAfterEdit = true) {
     const isNew = ac.isNew;
 
     if (state.staticMode) {
+      if (!state.meta.appsScriptUrl) {
+        toast('Connect Google Apps Script Web App URL in Settings to save directly to Google Sheet.', 'error');
+        return;
+      }
       const list = state.datasets.responses;
       let saved = { ...updatedRec, updatedAt: new Date().toISOString() };
       let sync;
@@ -1155,23 +1010,22 @@ async function saveRecordUpdate(updatedRec, closeAfterEdit = true) {
         saved.id = `resp-${Date.now()}`;
         saved.dateOfEntry = saved.dateOfEntry || new Date().toLocaleDateString('en-US');
         sync = await pushStaticAppsScript('append', saved);
+        if (!sync?.synced) throw new Error(sync?.error || 'Google Sheet append failed');
         if (sync.sheetRow) saved.sheetRow = sync.sheetRow;
         list.unshift(saved);
       } else {
+        sync = await pushStaticAppsScript('update', saved);
+        if (!sync?.synced) throw new Error(sync?.error || 'Google Sheet update failed');
         const idx = list.findIndex(r => r.id === saved.id);
         if (idx !== -1) list[idx] = saved;
-        sync = await pushStaticAppsScript('update', saved);
       }
-      localStorage.setItem(STORAGE_KEYS.responses, JSON.stringify(list));
       state.activeCard.record = { ...saved };
       state.activeCard.isNew = false;
       state.activeCard.isEditing = closeAfterEdit ? false : state.activeCard.isEditing;
       updateHeaderAndBadges();
       render();
       renderCardModal();
-      if (sync?.synced) toast('Saved & synced live to Google Sheet!', 'success');
-      else if (sync?.error) toast(`Saved on device. Google Sheet error: ${sync.error}`, 'error');
-      else toast('Saved in browser! Connect Apps Script URL in Settings to sync to Google Sheet.', 'info');
+      toast('Saved & synced live to Google Sheet!', 'success');
       return;
     }
 
@@ -1200,11 +1054,11 @@ async function saveRecordUpdate(updatedRec, closeAfterEdit = true) {
     renderCardModal();
 
     if (data.sync && data.sync.synced) {
-      toast('Saved locally & synced live to Google Sheet!', 'success');
+      toast('Saved & synced live to Google Sheet!', 'success');
     } else if (data.sync && data.sync.error) {
-      toast(`Saved locally. Google Sheet sync warning: ${data.sync.error}`, 'error');
+      toast(`Google Sheet sync error: ${data.sync.error}`, 'error');
     } else {
-      toast('Saved to dashboard database!', 'success');
+      toast('Connect Apps Script Web App URL in Settings to sync to Google Sheet.', 'info');
     }
   } catch (err) {
     toast('Failed to save: ' + err.message, 'error');
@@ -1214,16 +1068,20 @@ async function saveRecordUpdate(updatedRec, closeAfterEdit = true) {
 async function deleteActiveRecord() {
   const ac = state.activeCard;
   if (!ac || ac.isNew) return;
-  if (!confirm(`Delete "${ac.record.fileNumber || ''} — ${ac.record.address || 'this entry'}"?`)) return;
+  if (!confirm(`Delete "${ac.record.fileNumber || ''} — ${ac.record.address || 'this entry'}" from Google Sheet?`)) return;
   try {
     if (state.staticMode) {
+      if (!state.meta.appsScriptUrl) {
+        toast('Connect Google Apps Script Web App URL in Settings to delete from Google Sheet.', 'error');
+        return;
+      }
       const sync = await pushStaticAppsScript('delete', ac.record);
+      if (!sync?.synced) throw new Error(sync?.error || 'Google Sheet delete failed');
       state.datasets.responses = state.datasets.responses.filter(r => r.id !== ac.record.id);
-      localStorage.setItem(STORAGE_KEYS.responses, JSON.stringify(state.datasets.responses));
       closeCardModal();
       updateHeaderAndBadges();
       render();
-      toast(sync?.synced ? 'Deleted & synced to Google Sheet!' : 'Deleted from browser cache', 'success');
+      toast('Deleted live from Google Sheet!', 'success');
       return;
     }
     const res = await fetch('/api/record', {
@@ -1237,29 +1095,10 @@ async function deleteActiveRecord() {
     closeCardModal();
     updateHeaderAndBadges();
     render();
-    toast('Entry deleted', 'success');
+    toast(data.sync?.synced ? 'Deleted live from Google Sheet!' : 'Entry deleted', 'success');
   } catch (err) {
     toast('Delete failed: ' + err.message, 'error');
   }
-}
-
-/* ==================== PDF PREVIEW ==================== */
-function openPdfPreview(folder, relPath, title) {
-  if (state.staticMode) {
-    toast(`Local PDF "${title || relPath}" is stored on office PC in folder "${folder}". Open dashboard via START-DASHBOARD.bat to preview local PDFs.`, 'info');
-    return;
-  }
-  const url = buildReraFileUrl(folder, relPath);
-  $('pdfModalTitle').textContent = title || relPath;
-  $('pdfModalSubtitle').textContent = `Folder: ${folder}`;
-  $('pdfOpenNewTabBtn').href = url;
-  $('pdfPreviewFrame').src = url;
-  $('pdfModalBackdrop').classList.remove('hidden');
-}
-
-function closePdfPreview() {
-  $('pdfModalBackdrop').classList.add('hidden');
-  $('pdfPreviewFrame').src = 'about:blank';
 }
 
 /* ==================== SETTINGS & SYNC ==================== */
@@ -1267,11 +1106,10 @@ function openSettingsModal() {
   $('setSpreadsheetId').value = state.meta.spreadsheetId || '';
   $('setAppsScriptUrl').value = state.meta.appsScriptUrl || '';
   $('setAppsScriptToken').value = state.meta.hasToken ? '***keep***' : '';
-  $('setReraPath').value = state.meta.reraRootPath || '';
   $('syncMetaInfo').innerHTML = `
     <div class="sync-meta-item"><span>Last Synced</span><strong>${state.meta.lastSyncedAt ? new Date(state.meta.lastSyncedAt).toLocaleString('en-IN') : '—'}</strong></div>
-    <div class="sync-meta-item"><span>Source</span><strong>${esc(state.meta.syncSource || 'Local Snapshot')}</strong></div>
-    <div class="sync-meta-item"><span>RERA Folder</span><strong style="color:${state.reraRootExists ? 'var(--emerald)' : 'var(--amber)'}">${state.reraRootExists ? `Connected (${state.reraFolders.length} folders)` : 'Not found'}</strong></div>
+    <div class="sync-meta-item"><span>Source</span><strong>${esc(state.meta.syncSource || 'Google Sheet API')}</strong></div>
+    <div class="sync-meta-item"><span>Storage Mode</span><strong style="color:${state.meta.appsScriptUrl ? 'var(--emerald)' : 'var(--amber)'}">${state.meta.appsScriptUrl ? 'Live Google Sheet API' : 'Read-Only (No API URL)'}</strong></div>
   `;
   $('settingsModalBackdrop').classList.remove('hidden');
 }
@@ -1285,8 +1123,7 @@ async function saveSettings() {
     const payload = {
       spreadsheetId: $('setSpreadsheetId').value.trim(),
       appsScriptUrl: $('setAppsScriptUrl').value.trim(),
-      appsScriptToken: $('setAppsScriptToken').value,
-      reraRootPath: $('setReraPath').value.trim()
+      appsScriptToken: $('setAppsScriptToken').value
     };
     if (state.staticMode) {
       const cur = getStoredSettings();
@@ -1351,7 +1188,6 @@ async function pullFromGoogleSheet(silent = false) {
       state.datasets.responses = newRows;
       state.meta.lastSyncedAt = new Date().toISOString();
       state.meta.syncSource = source;
-      localStorage.setItem(STORAGE_KEYS.responses, JSON.stringify(newRows));
       updateHeaderAndBadges();
       populateYearFilter();
       render();
@@ -1475,7 +1311,7 @@ function bindEvents() {
       'Arch./Engg. Name', 'Arch./Engg. License',
       'Structural Designer Name', 'Structural Designer License',
       'C.O.W. Name', 'C.O.W. License',
-      'RERA Number', 'RERA Link', 'Rajachitthi PDF URL', 'RERA Folder', 'Remarks'
+      'RERA Number', 'RERA Link', 'Rajachitthi PDF URL', 'Remarks'
     ];
     const keys = [
       'fileNumber', 'dateOfEntry', 'inwardNumber', 'inwardDate',
@@ -1485,7 +1321,7 @@ function bindEvents() {
       'archEnggName', 'archEnggLicense',
       'structuralDesignerName', 'structuralDesignerLicense',
       'cowName', 'cowLicense',
-      'reraNumber', 'reraLink', 'pdfUrl', 'reraFolder', 'remarks'
+      'reraNumber', 'reraLink', 'pdfUrl', 'remarks'
     ];
     const pHeaders = [1, 2, 3, 4, 5].flatMap(n => [`PR-${n} Stage`, `PR-${n} Date of Seen`]);
     const escCsv = (v) => { const s = String(v ?? ''); return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
@@ -1512,7 +1348,7 @@ function bindEvents() {
       inwardNumber: '', inwardDate: '', dateOfEntry: new Date().toLocaleDateString('en-US'),
       developerName: '', developerLicense: '', archEnggName: '', archEnggLicense: '',
       structuralDesignerName: '', structuralDesignerLicense: '', cowName: '', cowLicense: '',
-      reraNumber: '', reraLink: '', pdfUrl: '', reraFolder: '', remarks: '', status: 'Ongoing'
+      reraNumber: '', reraLink: '', pdfUrl: '', siteStage: '', remarks: '', status: 'Ongoing'
     }, -1, '', true);
   });
 
@@ -1556,24 +1392,6 @@ function bindEvents() {
     const code = await res.text();
     await navigator.clipboard.writeText(code);
     toast('Code.gs copied! Paste into Extensions → Apps Script.', 'success');
-  });
-
-  // Rescan RERA folders
-  $('rescanReraBtn').addEventListener('click', async () => {
-    if (state.staticMode) {
-      toast('Rescan works when running locally via START-DASHBOARD.bat on your PC.', 'info');
-      return;
-    }
-    const res = await fetch('/api/rera-rescan', { method: 'POST' });
-    const data = await res.json();
-    if (data.ok) {
-      state.reraFolders = data.reraFolders;
-      updateHeaderAndBadges();
-      render();
-      toast(`Rescanned ${state.reraFolders.length} RERA folders`, 'success');
-    } else {
-      toast(data.error || 'Rescan failed', 'error');
-    }
   });
 
   // Card modal actions
@@ -1638,10 +1456,6 @@ function bindEvents() {
 
   $('printCardBtn').addEventListener('click', () => window.print());
 
-  // PDF Preview modal
-  $('closePdfModalBtn').addEventListener('click', closePdfPreview);
-  $('pdfModalBackdrop').addEventListener('click', (e) => { if (e.target === e.currentTarget) closePdfPreview(); });
-
   // Theme Toggle
   const savedTheme = localStorage.getItem('naranpura_theme');
   if (savedTheme === 'dark') document.documentElement.setAttribute('data-theme', 'dark');
@@ -1659,8 +1473,7 @@ function bindEvents() {
   // Keyboard shortcuts
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
-      if (!$('pdfModalBackdrop').classList.contains('hidden')) closePdfPreview();
-      else if (!$('settingsModalBackdrop').classList.contains('hidden')) closeSettingsModal();
+      if (!$('settingsModalBackdrop').classList.contains('hidden')) closeSettingsModal();
       else if (!$('cardModalBackdrop').classList.contains('hidden')) closeCardModal();
     }
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
