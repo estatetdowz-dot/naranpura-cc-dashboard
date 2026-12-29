@@ -68,56 +68,9 @@ function readBody(req) {
   });
 }
 
-function safeStat(p) {
-  try {
-    return fs.statSync(p);
-  } catch {
-    return null;
-  }
-}
-
-function scanReraFolders(rootPath) {
-  const rootStat = rootPath ? safeStat(rootPath) : null;
-  if (!rootStat || !rootStat.isDirectory()) return [];
-  const entries = fs.readdirSync(rootPath, { withFileTypes: true })
-    .filter(e => e.isDirectory())
-    .sort((a, b) => a.name.localeCompare(b.name));
-
-  const walk = (dir, base) => {
-    const out = [];
-    for (const item of fs.readdirSync(dir, { withFileTypes: true })) {
-      const full = path.join(dir, item.name);
-      if (item.isDirectory()) {
-        out.push(...walk(full, base));
-      } else {
-        const stat = fs.statSync(full);
-        out.push({
-          name: item.name,
-          relPath: path.relative(base, full),
-          size: stat.size,
-          ext: path.extname(item.name).toLowerCase(),
-          lastModified: stat.mtime.toISOString().slice(0, 10)
-        });
-      }
-    }
-    return out.sort((a, b) => a.name.localeCompare(b.name));
-  };
-
-  return entries.map(dir => {
-    const fullDir = path.join(rootPath, dir.name);
-    const files = walk(fullDir, fullDir);
-    return {
-      folder: dir.name,
-      fileCount: files.length,
-      files
-    };
-  });
-}
-
 async function pushToAppsScript(db, action, dataset, record) {
   const url = (db.meta.appsScriptUrl || '').trim();
   if (!url) return { synced: false, reason: 'no_url' };
-  if (dataset === 'xlsx') return { synced: false, reason: 'xlsx_local_only' };
 
   try {
     const resp = await fetch(url, {
@@ -224,7 +177,6 @@ function mapResponseValues(vals, sheetRow, existingByKey) {
     remarks: clean(vals[22]),
     reraNumber: '',
     reraLink: '',
-    reraFolder: '',
     progressChecks: [0, 1, 2, 3, 4].map(i => ({
       stage: clean(vals[23 + i * 2]),
       date: clean(vals[24 + i * 2])
@@ -234,7 +186,6 @@ function mapResponseValues(vals, sheetRow, existingByKey) {
   const key = (rec.caseNumber || rec.fileNumber).toUpperCase().replace(/[^A-Z0-9]/g, '');
   const prev = existingByKey.get(key);
   if (prev) {
-    rec.reraFolder = prev.reraFolder || '';
     rec.reraNumber = prev.reraNumber || '';
     rec.reraLink = prev.reraLink || '';
     if (!rec.siteStage && prev.siteStage) rec.siteStage = prev.siteStage;
@@ -275,13 +226,11 @@ function mapOngoingValues(vals, sheetRow, existingByKey, responses) {
     cowName: '',
     cowLicense: '',
     remarks: '',
-    reraFolder: '',
     status: 'Ongoing'
   };
   const key = (rec.caseNumber || rec.fileNumber).toUpperCase().replace(/[^A-Z0-9]/g, '');
   const prev = existingByKey.get(key);
   if (prev) {
-    rec.reraFolder = prev.reraFolder || '';
     rec.status = prev.status || 'Ongoing';
     if (!rec.reraLink && prev.reraLink) rec.reraLink = prev.reraLink;
   }
@@ -316,13 +265,10 @@ const server = http.createServer(async (req, res) => {
       const db = loadDb();
       const safeMeta = { ...db.meta, hasToken: Boolean(db.meta.appsScriptToken) };
       delete safeMeta.appsScriptToken;
-      const rootStat = safeStat(db.meta.reraRootPath || '');
       return sendJson(res, 200, {
         ok: true,
         meta: safeMeta,
-        datasets: db.datasets,
-        reraFolders: db.reraFolders,
-        reraRootExists: Boolean(rootStat && rootStat.isDirectory())
+        datasets: { responses: db.datasets.responses || [] }
       });
     }
 
@@ -406,16 +352,10 @@ const server = http.createServer(async (req, res) => {
         db.meta.spreadsheetId = body.spreadsheetId.trim();
         db.meta.spreadsheetUrl = `https://docs.google.com/spreadsheets/d/${db.meta.spreadsheetId}/edit`;
       }
-      if (typeof body.reraRootPath === 'string' && body.reraRootPath.trim()) {
-        db.meta.reraRootPath = body.reraRootPath.trim();
-        if (fs.existsSync(db.meta.reraRootPath)) {
-          db.reraFolders = scanReraFolders(db.meta.reraRootPath);
-        }
-      }
       saveDb(db);
       const safeMeta = { ...db.meta, hasToken: Boolean(db.meta.appsScriptToken) };
       delete safeMeta.appsScriptToken;
-      return sendJson(res, 200, { ok: true, meta: safeMeta, reraFolderCount: db.reraFolders.length });
+      return sendJson(res, 200, { ok: true, meta: safeMeta });
     }
 
     // API: Test Apps Script connection
@@ -480,90 +420,49 @@ const server = http.createServer(async (req, res) => {
       });
     }
 
-    // API: Rescan local RERA folders
-    if (req.method === 'POST' && pathname === '/api/rera-rescan') {
-      const db = loadDb();
-      const rs = safeStat(db.meta.reraRootPath);
-      if (!rs || !rs.isDirectory()) {
-        return sendJson(res, 404, { ok: false, error: 'RERA folder not accessible: ' + db.meta.reraRootPath });
-      }
-      db.reraFolders = scanReraFolders(db.meta.reraRootPath);
-      saveDb(db);
-      return sendJson(res, 200, { ok: true, reraFolders: db.reraFolders });
-    }
-
-    // API: Serve local RERA PDF/document safely
-    if (req.method === 'GET' && pathname === '/api/rera-file') {
-      const db = loadDb();
-      const folder = parsed.searchParams.get('folder') || '';
-      const rel = parsed.searchParams.get('file') || '';
-      if (!folder || !rel) return sendJson(res, 400, { ok: false, error: 'Missing folder or file parameter' });
-
-      const rootResolved = path.resolve(db.meta.reraRootPath);
-      const targetPath = path.resolve(rootResolved, folder, rel);
-
-      if (!targetPath.startsWith(rootResolved + path.sep)) {
-        return sendJson(res, 403, { ok: false, error: 'Access denied' });
-      }
-      const targetStat = safeStat(targetPath);
-      if (!targetStat || !targetStat.isFile()) {
-        return sendJson(res, 404, { ok: false, error: 'File not found' });
-      }
-      const ext = path.extname(targetPath).toLowerCase();
-      const stream = fs.createReadStream(targetPath);
-      stream.on('error', (err) => {
-        if (!res.headersSent) {
-          sendJson(res, err.code === 'EPERM' || err.code === 'EACCES' ? 403 : 500, {
-            ok: false,
-            error: `Cannot read file (${err.code || 'ERROR'}): ${err.message}`
-          });
-        } else {
-          res.destroy(err);
-        }
-      });
-      stream.once('open', () => {
-        res.writeHead(200, {
-          'Content-Type': MIME_TYPES[ext] || 'application/octet-stream',
-          'Content-Length': targetStat.size,
-          'Content-Disposition': `inline; filename="${path.basename(targetPath).replace(/"/g, '')}"`
-        });
-        stream.pipe(res);
-      });
-      return;
-    }
-
     // API: Export CSV
     if (req.method === 'GET' && pathname === '/api/export/csv') {
-      const dataset = parsed.searchParams.get('dataset') || 'ongoing';
       const db = loadDb();
-      const rows = db.datasets[dataset] || [];
+      const rows = db.datasets.responses || [];
       const headers = [
-        'SR', 'File Number', 'Date of Entry', 'Inward Number', 'Inward Date',
+        'File Number', 'Date of Entry', 'Inward Number', 'Inward Date',
         'Case Number', 'Rajachithhi Number', 'Rajachithhi Issued Date',
         'T.P Scheme Number', 'Final Plot Number', 'Sub Plot / Tena Number', 'Block Number',
         'Address', 'Developer Name', 'Developer License',
         'Arch./Engg. Name', 'Arch./Engg. License',
         'Structural Designer Name', 'Structural Designer License',
         'C.O.W. Name', 'C.O.W. License',
-        'RERA Number', 'RERA Link', 'Rajachitthi PDF URL', 'RERA Folder', 'Status', 'Remarks'
+        'RERA Number', 'RERA Link', 'Rajachitthi PDF URL', 'Remarks',
+        'PR-1 Stage', 'PR-1 Date of Seen',
+        'PR-2 Stage', 'PR-2 Date of Seen',
+        'PR-3 Stage', 'PR-3 Date of Seen',
+        'PR-4 Stage', 'PR-4 Date of Seen',
+        'PR-5 Stage', 'PR-5 Date of Seen',
+        'Site Stage'
       ];
       const keys = [
-        'sr', 'fileNumber', 'dateOfEntry', 'inwardNumber', 'inwardDate',
+        'fileNumber', 'dateOfEntry', 'inwardNumber', 'inwardDate',
         'caseNumber', 'rajachithhiNumber', 'rajachithhiIssuedDate',
         'tpSchemeNumber', 'finalPlotNumber', 'subPlotNumber', 'blockNumber',
         'address', 'developerName', 'developerLicense',
         'archEnggName', 'archEnggLicense',
         'structuralDesignerName', 'structuralDesignerLicense',
         'cowName', 'cowLicense',
-        'reraNumber', 'reraLink', 'pdfUrl', 'reraFolder', 'status', 'remarks'
+        'reraNumber', 'reraLink', 'pdfUrl', 'remarks'
       ];
       const csvLines = [headers.map(csvEscape).join(',')];
       for (const r of rows) {
-        csvLines.push(keys.map(k => csvEscape(r[k] || '')).join(','));
+        const checks = Array.isArray(r.progressChecks) ? r.progressChecks : [];
+        const pVals = [];
+        for (let i = 0; i < 5; i++) {
+          const item = checks[i] || {};
+          pVals.push(item.stage || '', item.date || '');
+        }
+        csvLines.push([...keys.map(k => r[k] || ''), ...pVals, r.siteStage || ''].map(csvEscape).join(','));
       }
       res.writeHead(200, {
         'Content-Type': 'text/csv; charset=utf-8',
-        'Content-Disposition': `attachment; filename="naranpura-${dataset}.csv"`
+        'Content-Disposition': `attachment; filename="naranpura-cc-responses.csv"`
       });
       res.end('\uFEFF' + csvLines.join('\r\n'));
       return;
