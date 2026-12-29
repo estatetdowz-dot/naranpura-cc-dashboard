@@ -46,7 +46,7 @@
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>
           <span class="hide-sm">Sync</span>
         </button>
-        <button class="btn btn-ghost" id="settingsBtn" title="Google Sheet sync & RERA folder settings">
+        <button class="btn btn-ghost" id="settingsBtn" title="Google Sheet API & sync settings">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
           <span class="hide-sm">Settings</span>
         </button>
@@ -62,10 +62,6 @@
         <button class="tab active" data-tab="responses">
           <span>CC Responses</span>
           <span class="tab-badge" id="badgeResponses">0</span>
-        </button>
-        <button class="tab" data-tab="rera">
-          <span>RERA Documents</span>
-          <span class="tab-badge" id="badgeRera">0</span>
         </button>
       </div>
       <div class="tabbar-meta">
@@ -91,11 +87,11 @@
               <option value="19 (MEMNAGAR)">TP 19 (Memnagar)</option>
             </select>
             <select id="filterDocs" class="select-input" aria-label="Filter by Documents">
-              <option value="">All Documents</option>
-              <option value="has_rera_folder">Has Local RERA PDFs</option>
+              <option value="">All Entries</option>
               <option value="has_rera_no">Has RERA No.</option>
               <option value="missing_rera_no">Missing RERA No.</option>
               <option value="has_pdf">Has Rajachitthi PDF</option>
+              <option value="has_stage">Has Site Stage</option>
               <option value="has_remarks">Has Remarks</option>
             </select>
             <select id="filterYear" class="select-input" aria-label="Filter by Issue Year">
@@ -159,22 +155,6 @@
         <!-- Card Grid Container -->
         <div class="card-grid hidden" id="cardGridContainer"></div>
       </section>
-
-      <!-- RERA Documents Explorer View -->
-      <section id="reraView" class="hidden">
-        <div class="toolbar">
-          <div class="toolbar-filters">
-            <span class="result-count" id="reraCountLabel">0 folders</span>
-          </div>
-          <div class="toolbar-right">
-            <button class="btn btn-outline btn-sm" id="rescanReraBtn">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>
-              <span>Rescan Folder</span>
-            </button>
-          </div>
-        </div>
-        <div class="rera-grid" id="reraFoldersGrid"></div>
-      </section>
     </main>
   </div>
 
@@ -208,25 +188,6 @@
           <button class="btn btn-ghost btn-sm" id="cancelEditBtn">Cancel</button>
           <button class="btn btn-primary btn-sm" id="saveCardBtn">Save Changes</button>
         </div>
-      </div>
-    </div>
-  </div>
-
-  <!-- Inline PDF Preview Modal -->
-  <div class="modal-backdrop hidden" id="pdfModalBackdrop" role="dialog" aria-modal="true">
-    <div class="modal-card modal-pdf">
-      <div class="modal-head">
-        <div class="modal-head-left">
-          <h2 id="pdfModalTitle">Document Preview</h2>
-          <p class="modal-subtitle" id="pdfModalSubtitle"></p>
-        </div>
-        <div class="modal-head-actions">
-          <a id="pdfOpenNewTabBtn" href="#" target="_blank" rel="noopener" class="btn btn-outline btn-sm">Open in New Tab</a>
-          <button class="btn btn-icon" id="closePdfModalBtn" aria-label="Close">&times;</button>
-        </div>
-      </div>
-      <div class="pdf-frame-wrap">
-        <iframe id="pdfPreviewFrame" title="PDF Preview"></iframe>
       </div>
     </div>
   </div>
@@ -269,15 +230,6 @@
               <li>Paste the generated Web App URL above and click <strong>Save Settings</strong>. Now every edit/add inside this dashboard saves straight to your Google Sheet!</li>
             </ol>
           </div>
-        </div>
-
-        <div class="settings-section">
-          <h3>Local RERA Documents Folder</h3>
-          <label class="field-label">
-            <span>Folder Path on PC</span>
-            <input type="text" id="setReraPath" class="text-input mono" />
-          </label>
-          <p class="field-help">Linked automatically from your <code>RERA DOCUMENTS.lnk</code> shortcut. Every PDF inside site subfolders can be previewed directly inside the site card popup.</p>
         </div>
 
         <div class="settings-section">
