@@ -660,6 +660,7 @@ function renderTable() {
   $('tableBody').innerHTML = pageItems.map((rec, relIdx) => {
     const absIdx = start + relIdx;
     const cells = cols.map(c => {
+      const val = String(rec[c.key] || '').trim();
       if (c.key === 'siteStage') {
         return `<td onclick="event.stopPropagation()">${renderSiteStageSelect(val, `data-stage-idx="${absIdx}"`)}</td>`;
       }
@@ -671,7 +672,6 @@ function renderTable() {
           <button type="button" class="btn-edit-row" data-edit-idx="${absIdx}" title="Edit this entry & sync to Google Sheet">Edit</button>
         </div></td>`;
       }
-      const val = String(rec[c.key] || '').trim();
       if (c.badge === 'file') {
         return `<td><span class="pill pill-file cell-click" data-field="${c.key}">${highlightText(val || '—', state.search)}</span></td>`;
       }
@@ -1552,7 +1552,7 @@ function bindEvents() {
   });
 
   $('copyAppsScriptBtn').addEventListener('click', async () => {
-    const res = await fetch(state.staticMode ? './google-apps-script/Code.gs' : '/api/apps-script-code');
+    const res = await fetch((state.staticMode ? './google-apps-script/Code.gs' : '/api/apps-script-code') + '?t=' + Date.now(), { cache: 'no-store' });
     const code = await res.text();
     await navigator.clipboard.writeText(code);
     toast('Code.gs copied! Paste into Extensions → Apps Script.', 'success');
